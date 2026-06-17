@@ -1,88 +1,171 @@
-# ⚾ MLB Game Outcome Prediction using Machine Learning & Deep Learning
+# ⚾ MLB Game Outcome Prediction — Batter & Pitcher Archetype Portfolio
 
-> Predicting Major League Baseball (MLB) home team win probability using game-level statistics, player clustering, and ensemble models.
-
----
-
-## Overview
-
-This project builds an end-to-end machine learning pipeline to predict MLB game outcomes (home team win/loss) from player-level statistics. It covers two full seasons (2024 & 2025) and includes:
-
-- **Multi-source data collection** via Statcast API, Baseball-Reference web scraping, and pybaseball
-- **Unsupervised player typing** using K-Means clustering (batters & pitchers separately)
-- **Feature engineering** at the game level: rolling stats, player-type composition per team, batting/pitching aggregates
-- **Supervised classification** with Logistic Regression, Random Forest, XGBoost, LightGBM, and MLP (TensorFlow)
-- **Production-ready inference interface** for predicting upcoming game outcomes
-
-Sports outcome prediction is an inherently noisy binary classification problem (~60% theoretical ceiling in many studies). This project explores whether structured player-type features can capture team composition effects beyond raw statistics.
+> **Capstone Design Project** | Chonnam National University, Dept. of Industrial Engineering  
+> *Predicting MLB home team win/loss using player-type composition and advanced feature engineering*
 
 ---
 
-## Pipeline Architecture
+## The Core Finding
+
+> **Feature engineering quality beats algorithm complexity.**
+
+This project started with a straightforward prediction task — but the most important result wasn't the final accuracy number. It was discovering *why* the first model failed, diagnosing the root cause, and fixing it through principled feature design.
+
+---
+
+## Research Story: Failure → Diagnosis → Fix → Success
+
+### Stage 1 — Initial Model: Systematic Bias Discovered
+
+The first version used Home/Away flags as direct features alongside rolling stats and player-type distributions. The results were alarming:
+
+| Model | Accuracy | ROC-AUC | Problem |
+|-------|----------|---------|---------|
+| MLP | 51.8% | 0.521 | **Always predicted Away team win** |
+| LightGBM | 53.3% | 0.537 | **Always predicted Home team win** |
+| Logistic Regression | 54.5% | 0.553 | — |
+| XGBoost | 52.5% | 0.530 | — |
+| Random Forest | 54.0% | 0.548 | — |
+
+The models weren't comparing team strengths — they were pattern-matching on the Home/Away label. A single categorical variable was dominating all decisions.
+
+### Stage 2 — Root Cause: The Home/Away Trap
+
+The model's question was: *"Is Team A good? And is it the Home team?"*
+
+It should have been: *"How much stronger is Team A compared to Team B right now?"*
+
+### Stage 3 — Fix: Difference + Interaction Features
+
+Removed all Home/Away identity features. Replaced them with:
+
+- **Difference features** — `home_stat − away_stat` for every rolling metric (BA, ERA, OPS, SO, BB, …)
+- **Interaction features** — `home_BatterType_N_count × away_PitcherType_M_count` (matchup archetypes)
+
+### Stage 4 — Result: +12% Accuracy, Bias Eliminated
+
+| Model | Before | After | Change |
+|-------|--------|-------|--------|
+| **MLP** | 51.8% | **63.8%** | **+12.0%** ✅ Target exceeded |
+| Logistic Regression | 54.5% | 60.5% | +6.0% |
+| LightGBM | 53.3% | 57.6% | +4.3% |
+| XGBoost | 52.5% | 55.9% | +3.4% |
+| Random Forest | 54.0% | 56.5% | +2.5% |
+
+**Target was 62%. MLP achieved 63.8%.** Every model improved. The algorithm didn't change — the features did.
+
+---
+
+## Why MLP Won
+
+Interaction features encode non-linear matchup effects (e.g., power-hitter archetype vs. command-pitcher archetype). Linear models (Logistic Regression) can't fully exploit these relationships. MLP's hidden layers with ReLU activations captured the complex synergy patterns that tree-based and linear models missed.
+
+---
+
+## Player Archetype Clustering (K-Means + PCA)
+
+The core idea: **team composition matters more than aggregate stats.** A lineup of three power hitters and a lineup of three contact hitters have the same raw OPS average but completely different run-scoring profiles.
+
+### Batter Clustering — 3 Archetypes
+
+<img src="images/batter_pca_clusters.png" width="700"/>
+
+| Axis | Meaning |
+|------|---------|
+| X (PC1, 43.49% variance) | Contact/OBP ← → Power/SLG |
+| Y (PC2, 18.10% variance) | Plate discipline/Speed ← → Aggressive swing |
+
+- **Type 0** (blue): High OBP, BB% — *Table setters / Patient hitters*
+- **Type 1** (green): High SO%, aggressive — *Free-swingers / Contact hitters*
+- **Type 2** (purple): High SLG, ISO, HR/PA — *Power hitters / Sluggers*
+
+### Pitcher Clustering — 3 Archetypes
+
+<img src="images/pitcher_pca_clusters.png" width="700"/>
+
+| Axis | Meaning |
+|------|---------|
+| X (PC1, 33.77% variance) | Control/Stability ← → Strikeout/Power |
+| Y (PC2, 26.64% variance) | Bullpen specialist ← → Starting pitcher |
+
+- **Type 0** (blue): High GS, IP — *Starting pitchers / Inning eaters*
+- **Type 1** (green): High K/9 — *Power arms / Strikeout pitchers*
+- **Type 2** (purple): Low ERA, WHIP, BB/9 — *Control specialists / Finesse pitchers*
+
+---
+
+## Feature Importance Analysis
+
+What the final MLP model actually relied on:
+
+<img src="images/feature_importance_2025.png" width="750"/>
+
+The top features are all **difference features** — `diff_BB_bat_roll5_mean`, `diff_team_ERA_pit_roll20_mean`, `diff_win_streak_roll`, etc. The model completely abandoned Home/Away identity and instead learned pure competitive gap signals.
+
+---
+
+## 2024 Season — Multi-Model Benchmarks
+
+<img src="images/model_comparison_2024.png" width="800"/>
+
+<img src="images/roc_curves_2024.png" width="700"/>
+
+### MLP Training History (2024)
+
+<img src="images/mlp_training_history.png" width="750"/>
+
+---
+
+## 2025 Season — Model Comparison (Advanced Feature Set)
+
+<img src="images/model_comparison_2025.png" width="800"/>
+
+### Threshold Optimization (Precision-Recall Tradeoff)
+
+<img src="images/threshold_optimization.png" width="700"/>
+
+The classification threshold is optimized via F1-maximization on the Precision-Recall curve, allowing control over the precision/recall tradeoff for different use cases.
+
+---
+
+## Full Pipeline Architecture
 
 ```
-┌────────────────────────────────────────────────────────────────┐
-│                        DATA COLLECTION                          │
-│  Statcast API (pybaseball) → Game logs, player-level stats     │
-│  Baseball-Reference (CloudScraper) → Boxscores, team totals    │
-│  Excel / CSV files → Season batting & pitching statistics      │
-└─────────────────────────────┬──────────────────────────────────┘
-                              │
-┌─────────────────────────────▼──────────────────────────────────┐
-│                     PLAYER CLUSTERING                           │
-│  Batters  : K-Means on {BA, OBP, SLG, ISO, BB%, K%, HR/PA}   │
-│  Pitchers : K-Means on {ERA, WHIP, K/9, BB/9, HR/9, GS}      │
-│  Visualization via PCA (2D scatter)                            │
-└─────────────────────────────┬──────────────────────────────────┘
-                              │
-┌─────────────────────────────▼──────────────────────────────────┐
-│                    FEATURE ENGINEERING                          │
-│  Per-game team batting aggregates  (OPS, BA, OBP, SLG, R)     │
-│  Per-game team pitching aggregates (ERA, WHIP, K/9, BB/9)     │
-│  Player-type composition counts    (Batter_Type_N, ...)        │
-│  Rolling averages & win streaks    (temporal features)         │
-│  Difference features               (home − away deltas)        │
-│  Feature selection via SelectFromModel (Random Forest)         │
-└─────────────────────────────┬──────────────────────────────────┘
-                              │
-┌─────────────────────────────▼──────────────────────────────────┐
-│                    MODEL TRAINING                               │
-│  Logistic Regression │ Random Forest │ XGBoost │ LightGBM      │
-│  MLP (128→64→32, BatchNorm, Dropout, Adam)                     │
-│  Temporal train/test split (80% early games / 20% late games)  │
-│  Threshold optimization via Precision-Recall curve             │
-└─────────────────────────────┬──────────────────────────────────┘
-                              │
-┌─────────────────────────────▼──────────────────────────────────┐
-│               PREDICTION INTERFACE                              │
-│  Load trained model + scaler → Input new game features         │
-│  Output win probability + optimal decision threshold           │
-└────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────┐
+│  DATA COLLECTION                                             │
+│  Statcast API (pybaseball) → game logs, player stats        │
+│  Baseball-Reference (CloudScraper) → boxscores, scores      │
+└──────────────────────────┬──────────────────────────────────┘
+                           │
+┌──────────────────────────▼──────────────────────────────────┐
+│  PLAYER ARCHETYPING (K-Means Clustering)                     │
+│  Batters  : OBP, SLG, ISO, BB%, SO%, HR/PA, SB, PA         │
+│  Pitchers : ERA, WHIP, K/9, BB/9, HR/9, IP, GS, G, K-BB%  │
+│  → 3 archetypes each, visualized via PCA                    │
+└──────────────────────────┬──────────────────────────────────┘
+                           │
+┌──────────────────────────▼──────────────────────────────────┐
+│  FEATURE ENGINEERING                                         │
+│  Rolling averages (5/10/20 game windows)                    │
+│  Win streak features                                        │
+│  Difference features  : home_stat − away_stat               │
+│  Interaction features : BatterType_N × PitcherType_M        │
+│  Feature selection via SelectFromModel (RF, median thresh)  │
+└──────────────────────────┬──────────────────────────────────┘
+                           │
+┌──────────────────────────▼──────────────────────────────────┐
+│  MODEL TRAINING                                              │
+│  Logistic Regression │ Random Forest │ XGBoost │ LightGBM   │
+│  MLP (128→64→32, BatchNorm, Dropout, ReLU, Adam)           │
+│  Temporal split: early-season train / late-season test      │
+└──────────────────────────┬──────────────────────────────────┘
+                           │
+┌──────────────────────────▼──────────────────────────────────┐
+│  PREDICTION INTERFACE                                        │
+│  Load model + scaler → input game features                  │
+│  Threshold-optimized win probability output                 │
+└─────────────────────────────────────────────────────────────┘
 ```
-
----
-
-## Results
-
-### 2024 Season (Test set: 285 games out of 1,423)
-
-| Model | Accuracy | Precision | Recall | F1 | ROC-AUC |
-|-------|----------|-----------|--------|----|---------|
-| Logistic Regression (tuned) | **0.625** | 0.601 | 0.667 | 0.632 | 0.660 |
-| XGBoost (tuned) | 0.621 | 0.606 | 0.623 | 0.614 | **0.663** |
-| Random Forest (tuned) | 0.597 | 0.573 | 0.652 | 0.610 | 0.629 |
-| LightGBM (tuned) | 0.579 | 0.558 | 0.630 | 0.592 | 0.625 |
-| MLP (TensorFlow) | 0.575 | 0.542 | 0.790 | 0.643 | 0.652 |
-
-> **Best ROC-AUC: XGBoost (0.663)** — selected as the primary model for the prediction interface.  
-> A coin-flip baseline is 0.500 AUC. Sports outcome prediction typically saturates around 0.60–0.65 AUC given inherent game randomness.
-
-### 2025 Season (ongoing — model retrained with updated data)
-
-Models retrained on 2025 season game logs with an improved feature set including:
-- Full player-type composition features (K-Means re-clustered for 2025)
-- Difference features (home − away team stat deltas)
-- Threshold-optimized predictions via F1-maximization
 
 ---
 
@@ -90,47 +173,38 @@ Models retrained on 2025 season game logs with an improved feature set including
 
 ```
 Baseball_project/
-├── 2024/                                    # 2024 season analysis
-│   ├── 1_Data set.ipynb                     # Load & clean season player stats (Excel)
-│   ├── 2_pybaseball.ipynb                   # Scrape game logs via Baseball-Reference
-│   ├── 3_Boxscore_URL_Generation.ipynb      # Generate valid boxscore URLs
-│   ├── 4_Player_Boxscore_Processing.ipynb   # Scrape per-game player stats (BeautifulSoup)
-│   ├── 5_Player_Type_Integration.ipynb      # Merge player cluster labels with game stats
-│   ├── 6_Feature_Engineering.ipynb          # Game-level feature aggregation (84 features → baseline)
-│   ├── 7_EDA.ipynb                          # Exploratory data analysis & correlation
-│   ├── 8_Advanced_Feature_Engineering.ipynb # Rolling averages, win streaks
-│   ├── 8.1_Final_EDA.ipynb                  # Final feature review before modeling
-│   ├── 8.2_Feature_Selection.ipynb          # SelectFromModel feature pruning
-│   ├── 9_Model_Training_Evaluation.ipynb    # Logistic Regression & Random Forest baseline
-│   ├── 9.1_Advanced_Model_Training.ipynb    # XGBoost, LightGBM, hyperparameter tuning
-│   ├── 10_Deep_Learning_Models.ipynb        # MLP with BatchNorm, Dropout, EarlyStopping
-│   └── 11_Prediction_Interface.ipynb        # Inference pipeline for new games
+├── images/                                  # Visualizations
+│   ├── batter_pca_clusters.png
+│   ├── pitcher_pca_clusters.png
+│   ├── feature_importance_2025.png
+│   ├── model_comparison_2024/2025.png
+│   └── ...
 │
-└── 2025/                                    # 2025 season analysis (updated pipeline)
-    ├── 1_data_collection_and_preprocessing_2025.ipynb   # Statcast API + scraping (rate-limit handling)
-    ├── 2_Clustering_Type.ipynb                          # K-Means batter/pitcher typing + PCA viz
-    ├── 2.5_Player_Game_Stats_Collection_2025.ipynb      # Per-game player stat collection
-    ├── 3_Feature_Importance_Analysis_2025.ipynb         # Feature importance (RF + XGBoost)
-    ├── 4_Generate_Difference_Features_2025.ipynb        # Home−Away difference features
-    ├── 5_Model_Training_and_Evaluation_2025_v2.ipynb    # Full model suite with player-type features
-    └── 6_Game_Predictor_2025.ipynb                      # Production predictor with threshold tuning
+├── 2024/                                    # 2024 season (14 notebooks)
+│   ├── 1_Data set.ipynb                     # Player stats load & clean
+│   ├── 2_pybaseball.ipynb                   # Game log scraping
+│   ├── 3_Boxscore_URL_Generation.ipynb      # URL builder
+│   ├── 4_Player_Boxscore_Processing.ipynb   # Per-game player stats
+│   ├── 5_Player_Type_Integration.ipynb      # Merge cluster labels
+│   ├── 6_Feature_Engineering.ipynb          # Game-level aggregation
+│   ├── 7_EDA.ipynb                          # Exploratory analysis
+│   ├── 8_Advanced_Feature_Engineering.ipynb # Rolling stats, streaks
+│   ├── 8.1_Final_EDA.ipynb
+│   ├── 8.2_Feature_Selection.ipynb
+│   ├── 9_Model_Training_Evaluation.ipynb    # LR & RF baseline
+│   ├── 9.1_Advanced_Model_Training.ipynb    # XGBoost, LightGBM, tuning
+│   ├── 10_Deep_Learning_Models.ipynb        # MLP (TensorFlow)
+│   └── 11_Prediction_Interface.ipynb        # Inference pipeline
+│
+└── 2025/                                    # 2025 season (6 notebooks)
+    ├── 1_data_collection_and_preprocessing_2025.ipynb
+    ├── 2_Clustering_Type.ipynb              # K-Means + PCA
+    ├── 2.5_Player_Game_Stats_Collection_2025.ipynb
+    ├── 3_Feature_Importance_Analysis_2025.ipynb
+    ├── 4_Generate_Difference_Features_2025.ipynb
+    ├── 5_Model_Training_and_Evaluation_2025_v2.ipynb  # ← KEY: bias fix
+    └── 6_Game_Predictor_2025.ipynb          # Threshold-optimized predictor
 ```
-
----
-
-## Key Technical Highlights
-
-### 1. Cloudflare-bypassing scraper
-Baseball-Reference uses Cloudflare protection. Used `cloudscraper` with exponential backoff and rate limiting to collect 2,423 boxscores (2024) and 868+ games (2025) without being blocked.
-
-### 2. Player-type composition as a team feature
-Instead of just aggregating raw stats, we cluster players into archetypes (e.g., "power hitter", "contact hitter", "strikeout pitcher", "command pitcher") using K-Means. Each game's team roster composition is then encoded as a distribution over these archetypes — capturing team strategy and lineup depth signals that raw aggregates miss.
-
-### 3. Temporal train/test split
-To avoid data leakage, the dataset is split **chronologically**: early-season games form the training set, late-season games form the test set. This mirrors real prediction scenarios where a model must generalize to future games.
-
-### 4. Threshold optimization
-For the final predictor, the classification threshold is not fixed at 0.5. We sweep thresholds via the Precision-Recall curve and select the value that maximizes F1-score, allowing control over the precision/recall tradeoff depending on the use case.
 
 ---
 
@@ -138,64 +212,49 @@ For the final predictor, the classification threshold is not fixed at 0.5. We sw
 
 | Category | Libraries |
 |----------|-----------|
-| Data Collection | `pybaseball`, `cloudscraper`, `requests`, `beautifulsoup4` |
+| Data Collection | `pybaseball`, `cloudscraper`, `beautifulsoup4`, `requests` |
 | Data Processing | `pandas`, `numpy` |
-| Visualization | `matplotlib`, `seaborn` |
+| Clustering & Dim. Reduction | `scikit-learn` (KMeans, PCA) |
 | ML Models | `scikit-learn` (LogReg, RF, SelectFromModel) |
-| Boosting Models | `xgboost`, `lightgbm` |
+| Boosting | `xgboost`, `lightgbm` |
 | Deep Learning | `tensorflow` / `keras` |
+| Visualization | `matplotlib`, `seaborn` |
 | Serialization | `joblib` |
 
 ---
 
 ## Setup
 
-**Python 3.9+ recommended**
-
 ```bash
-# Clone the repository
-git clone https://github.com/<your-username>/Baseball_project.git
-cd Baseball_project
-
-# Install dependencies
+git clone https://github.com/Eclipse-Universe/Baseball_W-L_prediction.git
+cd Baseball_W-L_prediction
 pip install -r requirements.txt
 ```
 
-### Notebook execution order
-
-**2024 season:**
+**Run notebooks in order:**
 ```
-1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 8.1 → 8.2 → 9 → 9.1 → 10 → 11
+2024:  1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 8.1 → 8.2 → 9 → 9.1 → 10 → 11
+2025:  1 → 2 → 2.5 → 3 → 4 → 5 → 6
 ```
-
-**2025 season:**
-```
-1 → 2 → 2.5 → 3 → 4 → 5 → 6
-```
-
-> **Note:** Notebooks 1–5 generate intermediate `.parquet` / `.csv` files used by downstream notebooks. Run them in order and ensure data files are present before proceeding.
 
 ---
 
-## Data Sources
+## Key Limitations & Future Work
 
-| Source | Method | Data |
-|--------|--------|------|
-| [Baseball-Reference](https://www.baseball-reference.com) | CloudScraper + BeautifulSoup | Boxscores, team scores, player batting/pitching per game |
-| [Statcast](https://baseballsavant.mlb.com) via `pybaseball` | API | Game logs, game IDs, home/away teams |
-| `pybaseball` season stats | API | Cumulative season batting & pitching stats |
-
----
-
-## Limitations & Future Work
-
-- **Data coverage**: Player-type matching rate was ~90% for batters and ~67% for pitchers due to name normalization across sources. Improving entity resolution would add signal.
-- **Pitcher lineup**: Starting pitcher identity is a strong predictive signal not fully captured by cluster counts alone. Incorporating SP name or SP-level rolling ERA could help.
-- **Betting line integration**: Incorporating Vegas odds as a meta-feature would likely push AUC above 0.65, as market prices aggregate a large amount of information.
-- **Real-time inference**: The current predictor requires pre-game player stats. Extending to use projected lineups would enable true pre-game predictions.
+- **Park Factor, injuries, fatigue** not included as features — real-game volatility remains
+- **K-Means sensitivity** to initial centroid placement; DBSCAN or GMM could offer more stable clustering
+- **Time-series modeling** (LSTM/1D-CNN) could capture momentum and streak dynamics beyond rolling averages
+- **XAI (SHAP/LIME)** on the final MLP would make individual game predictions interpretable for coaching staff
 
 ---
 
-## Author
+## References
 
-Developed as a **Capstone Design project** exploring whether player composition modeling improves game outcome prediction in MLB.
+- Cui, A.Y. (2020). *Forecasting Outcomes of MLB Games Using Machine Learning*. UPenn.
+- Huang, M.L. & Li, Y.Z. (2021). *Use of ML and DL to Predict MLB Match Outcomes*. Applied Sciences, 11(10).
+- 이기봉, 황수웅 (2023). MLB 타자의 경기력 유형에 따른 팀 승률 변화 분석. 한국체육측정평가학회지, 25(4).
+- 이기봉, 황수웅 (2024). 서포트 벡터 회귀를 이용한 프로야구 팀의 승률 예측. 한국체육측정평가학회지, 26(2).
+
+---
+
+*Capstone Design Project — Dept. of Industrial Engineering, Chonnam National University*
